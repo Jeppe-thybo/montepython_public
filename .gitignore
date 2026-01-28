@@ -6,7 +6,6 @@
 *.DS_Store
 
 # Files created by runs
-chains/*
 
 # Compiled python files
 *.pyc
