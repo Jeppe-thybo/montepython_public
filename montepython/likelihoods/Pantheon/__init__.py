@@ -33,6 +33,7 @@ except ImportError:
 from montepython.likelihood_class import Likelihood_sn
 
 
+
 class Pantheon(Likelihood_sn):
 
     def __init__(self, path, data, command_line):
@@ -55,6 +56,13 @@ class Pantheon(Likelihood_sn):
 
         # Reading light-curve parameters from self.data_file (lcparam_full_long.txt)
         self.light_curve_params = self.read_light_curve_parameters()
+
+        #changing the data to numpy arrays for faster evaluation in loglkl
+        self.z_cmb = self.light_curve_params['zcmb'].to_numpy()
+        self.z_hel = self.light_curve_params['zhel'].to_numpy()
+        self.mb = self.light_curve_params['mb'].to_numpy()
+
+        self.size = self.z_cmb.size
 
 
         # Reordering by J. Renk. The following steps can be computed in the
@@ -83,8 +91,8 @@ class Pantheon(Likelihood_sn):
         # now done in init. Note that this is different to JLA, where it needed to
         # be done inside the loglkl function.
         self.cov = la.cholesky(covm, lower=True, overwrite_a=True)
+        self.cov_inv = la.inv(self.cov, overwrite_a=True)
         # Step 2) depends on point in parameter space -> done in loglkl calculation
-
 
     def loglkl(self, cosmo, data):
         """
@@ -94,32 +102,32 @@ class Pantheon(Likelihood_sn):
         # Recover the distance moduli from CLASS (a size N vector of double
         # containing the predicted distance modulus for each SN in the JLA
         # sample, given the redshift of the supernova.)
-        redshifts = self.light_curve_params.zcmb
-        size = redshifts.size
 
-        moduli = np.empty((size, ))
-        for index, row in self.light_curve_params.iterrows():
-            z_cmb = row['zcmb']
-            z_hel = row['zhel']
-            moduli[index] = (1.+z_hel)/(1.+z_cmb) * cosmo.luminosity_distance(z_cmb)
+        #Attempt at changing previous block for faster evaluation
+        size = self.size
+        zcmb = self.z_cmb
+        zhel = self.z_hel
+        mb = self.mb
+
+        moduli = (1 + zhel) / (1 + zcmb) * cosmo.luminosity_distance(zcmb)
+
         moduli = 5 * np.log10(moduli) + 25
+
 
         # Convenience variables: store the nuisance parameters in short named
         # variables
         M = (data.mcmc_parameters['M']['current'] *
              data.mcmc_parameters['M']['scale'])
 
-        # Compute the residuals (estimate of distance moduli - exact moduli)
-        residuals = np.empty((size,))
-        sn = self.light_curve_params
+        
         # This operation loops over all supernovae!
         # Compute the approximate moduli
-        residuals = sn.mb - M
+        residuals = mb - M
         # Remove from the approximate moduli the one computed from CLASS
         residuals -= moduli
 
         # Step 2) (Step 1 is done in the init) Solve the triangular system, also time expensive (0.02 seconds)
-        residuals = la.solve_triangular(self.cov, residuals, lower=True, check_finite=False)
+        residuals = self.cov_inv @ residuals
 
         # Finally, compute the chi2 as the sum of the squared residuals
         chi2 = (residuals**2).sum()

@@ -657,6 +657,7 @@ class Data(object):
         # block_parameters.
         else:
             try:
+                print(len(self.block_parameters), len(self.over_sampling))
                 assert len(self.block_parameters) == len(self.over_sampling)
             except AssertionError:
                 raise io_mp.ConfigurationError(
